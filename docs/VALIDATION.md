@@ -124,3 +124,68 @@ make build/layout_test
 build/layout_test          # resizing and scrolling only
 build/layout_test --theme  # also switches and restores Screen appearance
 ```
+
+## Phones and tablets (beta1-4)
+
+The touch layout was validated on 2 December 2026. The x86_64 air/OS workstation
+(hrev60207+2966) built the app and ran the native tests. A QEMU x86_64 air/OS
+machine (hrev60207+2797, 1920×1200) ran the live window tests. Neither runs the
+real MobileShell: the workstation's display was in use by other work, and the
+VM image predates the shell. `build/mobile_test` stands in for it instead. It
+answers Mobile Kit's prepare request exactly as the shell does, then drives the
+window the way the shell does. Touch input on a real phone or tablet has not
+been tested.
+
+- `build/native_test` renders the touch layout as a 390-wide phone, light and
+  dark, a 320-wide phone, a 1040×720 tablet, and the empty state. Layout checks
+  from 280 to 1600 wide keep every card inside the screen, never narrower than
+  a 320-unit phone's, in one column on phones and two on tablets. Inspected all
+  five images.
+- The desktop and panel renders (eight images) are byte-identical to beta1-3's.
+- `build/mobile_test build/Weather` passed. It launches a disposable Weather
+  with its own settings directory and an explicit test city, and checks:
+  - one prepare request at launch, and the window filling the shell's area,
+    borderless, in the phone form, with the forecast scrolling between the bars;
+  - the Locations page, ten search results and clearing the search;
+  - a resize to a tablet area: sidebar, two columns, Celsius and Fahrenheit set
+    rather than toggled;
+  - a resize straight from the tablet to the phone and back;
+  - the shell returning the window to the desktop (titled look, the desktop
+    frame and forecast kept), then to the phone again at run time;
+  - after each change, that the touch layout exactly fills the window.
+- Driving the phone form through the VM's pointer: opened Locations, typed
+  "Paris" and tapped the first of ten results. The city was saved and shown, with
+  a "Paris saved" notice. °F converted the forecast. **More** opened the action
+  sheet, and **About Weather** opened the About alert and closed the sheet.
+  **Edit** showed delete controls on saved cities only. Deleting Hobart removed
+  it, with a notice. **My location** showed the permission alert. **Choose city**
+  opened Locations with the search field focused. Consent stayed false and no
+  IP-location request was made.
+- Testing found and fixed three problems:
+  - The form was chosen from the touch layout's own width, but the tablet
+    layout's minimum width (679) is above the 675 threshold, so a tablet never
+    became a phone again. The form is now chosen from the window's size.
+  - The divider between the sidebar and the forecast held the layout at its
+    tallest height, which hid the bottom of the forecast below the window.
+  - **My location**'s description was truncated in a tablet's sidebar; it is
+    shorter now.
+- Portable ASan/UBSan checks and the ARM64 cross-build pass. The ARM64 binary
+  carries the `MOBV` resource.
+
+`build/layout_test` does not pass in the QEMU machine at beta1-3 or beta1-4. Both
+report 101 stale pixels on the first 420×320 resize, while the two captures they
+save are identical. It is the same result before and after this change, and
+in this VM only: it is not a regression from the touch layout. The desktop's
+earlier pass is recorded above.
+
+To repeat the touch layout test on an air/OS machine that is not running
+MobileShell, with a screen of at least 1920×1080:
+
+```sh
+make build/Weather build/mobile_test
+build/mobile_test build/Weather
+```
+
+It refuses to start while Weather or MobileShell is running. It needs the
+network for the forecast and one city search, and while it runs, other
+applications that open a Mobile Kit window would also go mobile.

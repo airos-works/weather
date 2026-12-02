@@ -29,11 +29,15 @@ Palette SystemPalette()
 
 WeatherLayout LayoutWeather(float width, float viewportHeight, bool forecast, bool status)
 {
+    return LayoutCards(width, viewportHeight, forecast, status ? 94 : 72, 800);
+}
+
+WeatherLayout LayoutCards(float width, float viewportHeight, bool forecast, float top, float breakpoint)
+{
     WeatherLayout l;
     const float margin = width < 600 ? 14 : 22;
     const float gap = 16, left = margin, right = width - margin - 1;
-    float top = status ? 94 : 72;
-    l.stacked = width < 800;
+    l.stacked = width < breakpoint;
     if (!forecast) {
         l.current = BRect(left, top, right, top + 300);
         l.height = std::max(viewportHeight, l.current.bottom + margin + 1);
@@ -82,6 +86,28 @@ void Text(BView* v, float x, float y, std::string text, float size,
     }
     v->SetHighColor(color);
     v->DrawString(text.c_str(), BPoint(x, y));
+}
+// Text broken between words to fit `width`; returns the next line's baseline.
+float Wrapped(BView* v, float x, float y, const std::string& text, float size,
+    rgb_color color, bool bold, float width, float lineHeight)
+{
+    BFont font(bold ? be_bold_font : be_plain_font);
+    font.SetSize(size);
+    std::string line;
+    size_t start = 0;
+    while (start < text.size()) {
+        size_t end = text.find(' ', start);
+        if (end == std::string::npos) end = text.size();
+        std::string word = text.substr(start, end - start), longer = line.empty() ? word : line + " " + word;
+        if (!line.empty() && font.StringWidth(longer.c_str()) > width) {
+            Text(v, x, y, line, size, color, bold, width);
+            y += lineHeight;
+            line = word;
+        } else line = longer;
+        start = end + 1;
+    }
+    if (!line.empty()) Text(v, x, y, line, size, color, bold, width);
+    return y + lineHeight;
 }
 void Right(BView* v, float x, float y, const std::string& text, float size,
     rgb_color color, bool bold = false)
@@ -199,11 +225,15 @@ void Week(BView* v, BRect r, const ScreenState& s, const Artwork& art, const Pal
         Text(v, r.left + 18, y, LocalTime(d.time, f.offset, "%F") == LocalTime(now, f.offset, "%F")
             ? "Today" : LocalTime(d.time, f.offset, "%a"), 14, p.ink, true);
         Image(v, art, d.code, true, BRect(r.left + 67, y - 28, r.left + 102, y + 7));
-        Text(v, r.left + 110, y, Condition(d.code), 12, p.muted, false, r.Width() - 260);
+        if (r.Width() >= 360) Text(v, r.left + 110, y, Condition(d.code), 12, p.muted, false, r.Width() - 260);
         Right(v, r.right - 110, y, Number(d.probability, "%"), 12, p.rain);
         Right(v, r.right - 62, y, Temperature(d.low, s.fahrenheit), 14, p.muted);
         Right(v, r.right - 18, y, Temperature(d.high, s.fahrenheit), 14, p.ink, true);
     }
+}
+bool Today(const Forecast& f, time_t now)
+{
+    return !f.days.empty() && LocalTime(f.days[0].time, f.offset, "%F") == LocalTime(now, f.offset, "%F");
 }
 void Outside(BView* v, BRect r, const ScreenState& s, const Palette& p, bool horizontal, time_t now)
 {
@@ -218,13 +248,15 @@ void Outside(BView* v, BRect r, const ScreenState& s, const Palette& p, bool hor
         if (horizontal) x += i * (r.Width() - 36) / 3;
         else y += i * (r.Height() - 102) / 3;
         Text(v, x, y, labels[i], 13, p.muted);
-        Text(v, x, y + 30, values[i], horizontal && r.Width() < 600 ? 20 : 25, p.ink, true);
+        Text(v, x, y + 30, values[i], !horizontal ? 25 : r.Width() < 360 ? 17 : r.Width() < 600 ? 20 : 25, p.ink, true);
     }
     Text(v, r.left + 18, r.bottom - (horizontal ? 18 : 39), "Updated " + LocalTime(f.fetched, f.offset, "%H:%M"), 12, p.muted);
     std::string status = Stale(f, now) ? "STALE · refresh needed" : "Local time " + LocalTime(now, f.offset, "%H:%M");
     if (horizontal) Right(v, r.right - 18, r.bottom - 18, status, 12, Stale(f, now) ? p.temperature : p.muted);
     else Text(v, r.left + 18, r.bottom - 16, status, 12, Stale(f, now) ? p.temperature : p.muted);
 }
+// Everything after the current-conditions card's background.
+void DrawCards(BView*, const WeatherLayout&, const ScreenState&, const Artwork&, const Palette&, time_t now, bool range);
 }
 
 Artwork::Artwork(const std::string& directory)
@@ -237,26 +269,38 @@ BBitmap* Artwork::Get(int code, bool day) const
     auto i = fImages.find(Icon(code, day));
     return i == fImages.end() ? nullptr : i->second.get();
 }
-WeatherView::WeatherView(const Artwork& art)
-    : BView("forecast", B_WILL_DRAW | B_FRAME_EVENTS | B_FULL_UPDATE_ON_RESIZE), fArt(art)
+WeatherView::WeatherView(const Artwork& art, bool mobile)
+    : BView(mobile ? "mobile forecast" : "forecast", B_WILL_DRAW | B_FRAME_EVENTS | B_FULL_UPDATE_ON_RESIZE),
+    fArt(art), fMobile(mobile)
 {
     SetViewColor(SystemPalette().background);
-    SetExplicitMinSize(BSize(400, 300));
+    // A phone held upright is narrower than the desktop window's minimum.
+    if (mobile) SetExplicitMinSize(BSize(200, 120));
+    else SetExplicitMinSize(BSize(400, 300));
 }
 WeatherLayout WeatherView::Layout() const
 {
+    if (fMobile) return LayoutMobile(Bounds().Width() + 1, Bounds().Height() + 1, Scale(), fState);
     return LayoutWeather(Bounds().Width() + 1, Bounds().Height() + 1,
         fState.forecast.valid, !fState.status.empty());
+}
+float WeatherView::Scale() const
+{
+    return fMobile ? MobileScale(Bounds().Width() + 1) : 1;
+}
+float WeatherView::ContentHeight() const
+{
+    return fMobile ? ceilf(Layout().height * Scale()) : Layout().height;
 }
 void WeatherView::UpdateScrollbars()
 {
     float viewportHeight = Bounds().Height() + 1;
-    float contentHeight = Layout().height;
+    float contentHeight = ContentHeight();
     float maximum = std::max(0.0f, contentHeight - viewportHeight);
     if (auto bar = ScrollBar(B_VERTICAL)) {
         bar->SetRange(0, maximum);
         bar->SetProportion(std::min(1.0f, viewportHeight / contentHeight));
-        bar->SetSteps(36, viewportHeight * .8f);
+        bar->SetSteps(36 * Scale(), viewportHeight * .8f);
     }
     if (Bounds().top > maximum) ScrollTo(0, maximum);
 }
@@ -279,7 +323,11 @@ void WeatherView::MessageReceived(BMessage* m)
         Invalidate();
     } else BView::MessageReceived(m);
 }
-void WeatherView::Draw(BRect) { DrawWeather(this, Bounds(), fState, fArt, false, time(nullptr)); }
+void WeatherView::Draw(BRect)
+{
+    if (fMobile) DrawMobileWeather(this, Bounds(), fState, fArt, time(nullptr), SystemPalette(), Scale());
+    else DrawWeather(this, Bounds(), fState, fArt, false, time(nullptr));
+}
 void DrawWeather(BView* v, BRect bounds, const ScreenState& s, const Artwork& art, bool compact, time_t now)
 {
     DrawWeather(v, bounds, s, art, compact, now, SystemPalette());
@@ -305,7 +353,7 @@ void DrawWeather(BView* v, BRect bounds, const ScreenState& s, const Artwork& ar
             Text(v, 25, 244, Temperature(f.temperature, s.fahrenheit), 130, p.ink, true);
             Image(v, art, f.code, f.daylight, BRect(365, 92, 610, 310));
             Text(v, 33, 290, Condition(f.code), 30, p.ink, true, 560);
-            if (!f.days.empty() && LocalTime(f.days[0].time, f.offset, "%F") == LocalTime(now, f.offset, "%F"))
+            if (Today(f, now))
                 Text(v, 33, 330, "High " + Temperature(f.days[0].high, s.fahrenheit) + "   Low " + Temperature(f.days[0].low, s.fahrenheit)
                     + "   Feels " + Temperature(f.feels, s.fahrenheit), 24, p.muted);
             v->SetHighColor(p.edge);
@@ -333,13 +381,80 @@ void DrawWeather(BView* v, BRect bounds, const ScreenState& s, const Artwork& ar
         Text(v, left + 20, r.top + 245, "Use My location, or search in Locations.", 14, p.muted, false, r.Width() - 40);
         return;
     }
+    DrawCards(v, layout, s, art, p, now, false);
+}
+
+namespace {
+std::vector<std::pair<std::string, bool>> MobileNotes(const ScreenState& s)
+{
+    // The app bar's progress line shows requests in flight; text is for
+    // failures, and for the approximate location's provenance.
+    std::vector<std::pair<std::string, bool>> notes;
+    if (!s.busy && !s.status.empty()) notes.push_back({s.status, true});
+    if (s.location.approximate) notes.push_back({"Approximate location from your public IP", false});
+    return notes;
+}
+}
+
+float MobileScale(float width)
+{
+    // A fifth larger than the desktop at the system font size, as touch
+    // layouts are; a phone narrower than 320 units scales the cards down
+    // rather than overlap them.
+    return std::min(be_plain_font->Size() / 12.0f * 1.2f, width / 320);
+}
+
+WeatherLayout LayoutMobile(float width, float viewportHeight, float scale, const ScreenState& s)
+{
+    const float w = width / scale, margin = w < 600 ? 14 : 22;
+    const size_t notes = MobileNotes(s).size();
+    // Two columns from a small tablet's width, where the desktop needs 800.
+    return LayoutCards(w, viewportHeight / scale, s.forecast.valid, margin + (notes ? notes * 19 + 6 : 0), 640);
+}
+
+void DrawMobileWeather(BView* v, BRect bounds, const ScreenState& s, const Artwork& art, time_t now, const Palette& p, float scale)
+{
+    v->SetDrawingMode(B_OP_COPY);
+    v->SetHighColor(p.background);
+    v->FillRect(bounds);
+    v->SetLowColor(p.background);
+    const auto layout = LayoutMobile(bounds.Width() + 1, bounds.Height() + 1, scale, s);
+    const float width = (bounds.Width() + 1) / scale, left = layout.current.left;
+    v->SetScale(scale);
+    float y = left + 13;
+    for (const auto& note : MobileNotes(s)) {
+        Text(v, left, y, note.first, 12, note.second ? p.temperature : p.muted, false, width - 2 * left);
+        y += 19;
+    }
+    const auto r = layout.current;
+    Card(v, r, p);
+    if (!s.forecast.valid) {
+        const float middle = (r.left + r.right) / 2;
+        Image(v, art, 2, true, BRect(middle - 70, r.top + 15, middle + 70, r.top + 155));
+        const bool place = s.location.Valid();
+        float y = Wrapped(v, r.left + 20, r.top + 196, !place ? "Start with your location" : s.busy ? "Getting your forecast…"
+            : "Forecast unavailable", 22, p.ink, true, r.Width() - 40, 27);
+        Wrapped(v, r.left + 20, y + 4, !place ? "Choose a city in Locations, or use My location." : s.busy ? ""
+            : "Tap Refresh to try again.", 14, p.muted, false, r.Width() - 40, 19);
+    } else DrawCards(v, layout, s, art, p, now, true);
+    v->SetScale(1);
+}
+
+namespace {
+void DrawCards(BView* v, const WeatherLayout& layout, const ScreenState& s, const Artwork& art, const Palette& p, time_t now, bool range)
+{
+    const auto& f = s.forecast;
+    auto r = layout.current;
     Text(v, r.left + 20, r.top + 28, "RIGHT NOW", 11, p.muted, true);
     float size = std::min(100.0f, 76 + (r.Height() - 176) * .35f);
     Text(v, r.left + 16, r.bottom - 62, Temperature(f.temperature, s.fahrenheit), size, p.ink, true);
     float iconSize = std::min(r.Height() - 25, r.Width() * .42f);
     Image(v, art, f.code, f.daylight, BRect(r.right - iconSize - 14, r.top + 8, r.right - 14, r.top + 8 + iconSize));
     Text(v, r.left + 20, r.bottom - 31, Condition(f.code), 19, p.ink, true, r.Width() - 40);
-    Text(v, r.left + 20, r.bottom - 10, "Feels like " + Temperature(f.feels, s.fahrenheit), 12, p.muted);
+    if (range && Today(f, now))
+        Text(v, r.left + 20, r.bottom - 10, "Feels like " + Temperature(f.feels, s.fahrenheit) + " · High "
+            + Temperature(f.days[0].high, s.fahrenheit) + " · Low " + Temperature(f.days[0].low, s.fahrenheit), 12, p.muted, false, r.Width() - 40);
+    else Text(v, r.left + 20, r.bottom - 10, "Feels like " + Temperature(f.feels, s.fahrenheit), 12, p.muted);
 
     r = layout.rain;
     Card(v, r, p);
@@ -352,5 +467,6 @@ void DrawWeather(BView* v, BRect bounds, const ScreenState& s, const Artwork& ar
     Week(v, layout.week, s, art, p, now);
     Card(v, layout.outside, p);
     Outside(v, layout.outside, s, p, layout.stacked, now);
+}
 }
 }

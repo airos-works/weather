@@ -2,10 +2,13 @@
 CXX ?= g++
 BUILD ?= build
 PRIVATE_HEADERS ?= /boot/system/develop/headers/private
-CPPFLAGS += -Isrc -I$(PRIVATE_HEADERS)/netservices
+# Mobile Kit is header-only; the pinned copy also serves older SDKs (ARM64).
+# -isystem: ahead of the SDK's headers, without the header's -Wextra noise.
+INCLUDES = -Isrc -isystem vendor/mobile-kit
+CPPFLAGS += -I$(PRIVATE_HEADERS)/netservices
 CXXFLAGS ?= -O2 -g
 CXXFLAGS += -std=c++17 -Wall -Wextra -Wno-multichar -MMD -MP
-SOURCES = src/App.cpp src/Weather.cpp src/Json.cpp src/Network.cpp src/Settings.cpp src/Render.cpp
+SOURCES = src/App.cpp src/Weather.cpp src/Json.cpp src/Network.cpp src/Settings.cpp src/Render.cpp src/Mobile.cpp
 OBJECTS = $(SOURCES:src/%.cpp=$(BUILD)/%.o)
 LDLIBS = -lbe -lnetservices -lshared -lbnetapi -lnetwork -ldevice -ltranslation
 RC ?= rc
@@ -14,7 +17,7 @@ MIMESET ?= mimeset
 all: $(BUILD)/Weather
 $(BUILD)/%.o: src/%.cpp
 	mkdir -p $(BUILD)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
+	$(CXX) $(INCLUDES) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
 $(BUILD)/Weather: $(OBJECTS) resources/Weather.rdef resources/Weather-icon32.raw resources/Weather-icon16.raw
 	$(CXX) $(LDFLAGS) $(OBJECTS) $(LDLIBS) -o $@.new
 	$(RC) -o $(BUILD)/Weather.rsrc resources/Weather.rdef
@@ -29,13 +32,15 @@ check-host:
 install: all
 	bash tools/install.sh $(BUILD)
 $(BUILD)/native_test: tests/native_test.cpp $(filter-out $(BUILD)/App.o,$(OBJECTS))
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $^ $(LDFLAGS) $(LDLIBS) -o $@
-$(BUILD)/layout_test: tests/layout_test.cpp $(BUILD)/Render.o $(BUILD)/Weather.o $(BUILD)/Json.o
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $^ $(LDFLAGS) -lbe -ltranslation -o $@
+	$(CXX) $(INCLUDES) $(CPPFLAGS) $(CXXFLAGS) $^ $(LDFLAGS) $(LDLIBS) -o $@
+$(BUILD)/layout_test: tests/layout_test.cpp $(BUILD)/Render.o $(BUILD)/Mobile.o $(BUILD)/Weather.o $(BUILD)/Json.o
+	$(CXX) $(INCLUDES) $(CPPFLAGS) $(CXXFLAGS) $^ $(LDFLAGS) -lbe -ltranslation -o $@
 check-native: $(BUILD)/native_test
 	$(BUILD)/native_test
 $(BUILD)/workflow_test: tests/workflow_test.cpp
 	$(CXX) $(CXXFLAGS) $< -lbe -o $@
+$(BUILD)/mobile_test: tests/mobile_test.cpp
+	$(CXX) $(CXXFLAGS) $< -lbe -ltranslation -o $@
 clean:
 	rm -rf $(BUILD)
 -include $(OBJECTS:.o=.d)

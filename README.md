@@ -11,6 +11,7 @@ what is happening now and what comes next. No account, subscription or API key.
 - Permission-based approximate location, city/postal-code search with region
   disambiguation, up to 50 saved locations, and Celsius/Fahrenheit units.
 - Responsive cards that stack in narrow windows, with scrolling when needed.
+- A touch layout for air/OS Mobile phones and tablets, built with Mobile Kit.
 - Light and dark appearance follows Screen preferences and updates immediately.
 - A dedicated auxiliary-display layout with large type and only essential data.
 - Background HTTPS requests, ten-minute refreshes, saved last forecast, and
@@ -30,6 +31,8 @@ make install
 Requires `libbe`, `libnetservices`, `libshared`, `libbnetapi`, `libnetwork`,
 `libdevice` with `BAuxDisplay`, and `libtranslation`. Install adds Weather to
 Deskbar → Applications. The `resources` directory must remain beside the executable.
+Mobile Kit is header-only; the build uses the pinned copy in
+[`vendor/mobile-kit`](vendor/mobile-kit/UPSTREAM.md), so it needs no newer SDK.
 There is no browser, JavaScript runtime, Python runtime or background server dependency.
 
 Cross-build for ARM64 using the existing air/OS workspace:
@@ -65,6 +68,48 @@ Settings and the most recent selected forecast are stored in
 permissions. If the file cannot be read, Weather preserves it and reports that
 changes cannot be saved. `WEATHER_SETTINGS_DIR` supports isolated testing.
 Weather has no analytics, advertising or account system.
+
+## Phones and tablets
+
+<p>
+<img src="docs/screenshots/weather-mobile-phone.png" alt="Weather on a phone: today's forecast between a title bar and a toolbar" width="260">
+<img src="docs/screenshots/weather-mobile-locations.png" alt="The Locations page on a phone, searching for Paris" width="260">
+</p>
+
+![Weather on a tablet, with Locations in a sidebar beside a two-column forecast](docs/screenshots/weather-mobile-tablet.png)
+
+On air/OS Mobile, Weather presents a touch layout made with the air/OS
+[Mobile Kit](vendor/mobile-kit/UPSTREAM.md). At launch the window asks the
+mobile shell for its area (`BMobileKit::PrepareWindow`). When the shell answers,
+the window fills that area without a border, in the touch layout, before it is
+first shown. The shell can switch it between the touch layout and an ordinary
+desktop window at any time. Without the shell, Weather opens its desktop window
+as before. A `MOBV` resource declares the support to the shell.
+
+The form follows the window's size, not the device, and changes when a resize
+crosses the threshold: a tablet is at least 15 touch targets wide and 9 high.
+
+- **Phone:** the forecast fills the screen in one column, scaled up for touch
+  but never narrower than 320 logical units. The title bar has **Locations**,
+  the city and **Refresh**. The toolbar has **My location**, °C/°F and **More**.
+  Locations opens as a page of its own, with a back button to the forecast.
+- **Tablet:** Locations stays in a sidebar beside a two-column forecast. The
+  toolbar's controls move into the title bar.
+- **Locations:** results appear as you type, after a short pause. Tap one to
+  save and show it. Below come **My location**, with a check mark while it is
+  followed, and the saved locations, with a check mark on the one shown.
+  **Edit** shows delete controls. Saving or removing a city confirms with a
+  brief notice.
+- **More** opens an action sheet: the auxiliary display, **Revoke location
+  permission** (only after it was given) and **About Weather**.
+- A thin progress line under the title bar shows a forecast or location request
+  in flight.
+
+**My location** asks the same permission as the desktop, with the same alert,
+and **Choose city** turns to the Locations page with the search field ready.
+The touch layout has no menu bar, and the desktop's Locations window closes
+when the window enters it. Settings are shared, so a city saved on a tablet is
+there on the desktop.
 
 ## Small external displays
 
@@ -129,6 +174,7 @@ on a successful weather request.
 make check-host                 # portable parser/forecast tests with ASan + UBSan
 make check-native               # settings and native bitmap rendering on air/OS
 make build/layout_test && build/layout_test --theme # live resize/theme regression
+make build/mobile_test && build/mobile_test build/Weather # touch layout, stand-in shell
 build/native_test --live        # additionally fetch live forecasts and city search
 hey Weather get WeatherState   # read-only runtime state for validation
 ```
