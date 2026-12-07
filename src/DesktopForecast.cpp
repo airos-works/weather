@@ -14,9 +14,19 @@ class ForecastLabel : public BStringView {
 public:
     using BStringView::BStringView;
 
+    BSize MinSize() override
+    {
+        BSize size = BStringView::MinSize();
+        // Layout rounds frames to pixels. Preserve the full advance of days,
+        // headings and readings even when their bold or plain font is fractional.
+        if (ExplicitMinSize().width == B_SIZE_UNSET)
+            size.width = ceilf(StringWidth(Text())) + 1;
+        return size;
+    }
+
     bool GetToolTipAt(BPoint point, BToolTip** tip) override
     {
-        if (StringWidth(Text()) <= Bounds().Width() + 1) {
+        if (StringWidth(Text()) <= Bounds().Width()) {
             *tip = nullptr;
             return false;
         }
@@ -28,6 +38,7 @@ BStringView* Label(const char* name, const char* text = "", bool bold = false)
 {
     auto* view = new ForecastLabel(name, text);
     if (bold) view->SetFont(be_bold_font);
+    view->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
     view->SetTruncation(B_TRUNCATE_END);
     return view;
 }
@@ -129,7 +140,6 @@ DesktopForecast::DesktopForecast(const Artwork& art)
     fStatus = Label("forecast status");
     for (auto* text : {fCity, fReading, fFeels, fWeather, fStatus}) {
         text->SetExplicitMinSize(BSize(0, B_SIZE_UNSET));
-        text->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
     }
 
     auto* tabs = new BTabView("forecast periods", B_WIDTH_FROM_LABEL);
@@ -139,7 +149,6 @@ DesktopForecast::DesktopForecast(const Artwork& art)
     const char* headings[] = {"Day", "Conditions", "Rain", "Low", "High"};
     for (int i = 0; i < 5; ++i) {
         auto* heading = Label("column heading", headings[i], true);
-        if (i == 1) heading->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
         if (i >= 2) heading->SetAlignment(B_ALIGN_RIGHT);
         grid.Add(heading, i == 0 ? 0 : i + 1, 0);
     }
@@ -150,7 +159,6 @@ DesktopForecast::DesktopForecast(const Artwork& art)
         row = {new ConditionIcon(art, 1.8f), Label("day"), Label("conditions"),
             Label("rain chance"), Label("low"), Label("high")};
         row.condition->SetExplicitMinSize(BSize(4 * be_plain_font->Size(), B_SIZE_UNSET));
-        row.condition->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
         row.chance->SetAlignment(B_ALIGN_RIGHT);
         row.low->SetAlignment(B_ALIGN_RIGHT);
         row.high->SetAlignment(B_ALIGN_RIGHT);

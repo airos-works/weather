@@ -23,6 +23,20 @@ static void Require(bool ok, const char* message)
     if (!ok) throw std::runtime_error(message);
 }
 
+// A preferred-size check misses ellipses introduced by final frame rounding.
+static void CheckLabelWidths(BView* parent, bool narrow)
+{
+    for (int32 i = 0; BView* child = parent->ChildAt(i); ++i) {
+        auto* label = dynamic_cast<BStringView*>(child);
+        if (label && !label->IsHidden() && label->Text() && *label->Text()) {
+            bool flexible = std::string(label->Name()) == "conditions";
+            if ((!narrow || !flexible) && label->StringWidth(label->Text()) > label->Bounds().Width())
+                throw std::runtime_error(std::string("clipped label: ") + label->Text());
+        }
+        CheckLabelWidths(child, narrow);
+    }
+}
+
 class TestApp : public BApplication {
 public:
     TestApp(bool theme)
@@ -115,6 +129,7 @@ private:
                     BRect content = page->ConvertToScreen(page->Bounds());
                     BRect frame = fView->ConvertToScreen(fView->Bounds());
                     Require(!page->IsHidden() && frame.Contains(content), "selected page fits");
+                    CheckLabelWidths(page, width == 400.f);
                     Require(content.Width() > width * .8f, "tab page uses available width");
                 }
             }
