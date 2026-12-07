@@ -115,7 +115,7 @@ MobileView::MobileView(const Artwork& art)
     BLayoutBuilder::Group<>(fTopBar).Add(fOpenLocations).Add(fLocateTop).Add(fTitle, 1)
         .Add(fUnitsTop).Add(fRefresh).Add(fMoreTop);
 
-    fForecast = new WeatherView(art, true);
+    fForecast = new WeatherView(art);
     fBottomBar = new mk::MetalBar("bottom bar", mk::B_MOBILE_BOTTOM_BAR);
     fLocate = GlyphButton("my location", mk::B_GLYPH_GLOBE, kLocate, "My location");
     fUnits = UnitsControl("units");

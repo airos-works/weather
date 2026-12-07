@@ -1,16 +1,16 @@
 # Weather for air/OS
 
-A native weather app for air/OS and Haiku, with a Dark Sky inspired focus on
-what is happening now and what comes next. No account, subscription or API key.
+A native weather app for air/OS and Haiku. The desktop window shows current
+conditions and the next two hours’ precipitation outlook above the forecast tabs. No account, subscription or API key.
 
-![Weather running on air/OS](docs/screenshots/weather-live-light.png)
+![Weather running on air/OS](docs/screenshots/weather-native-desktop.png)
 
 - Current temperature, feels-like temperature, conditions, wind, humidity and pressure.
 - Two-hour precipitation chart in 15-minute intervals, 24-hour temperature and
   precipitation-probability chart, and seven-day forecast.
 - Permission-based approximate location, city/postal-code search with region
   disambiguation, up to 50 saved locations, and Celsius/Fahrenheit units.
-- Responsive cards that stack in narrow windows, with scrolling when needed.
+- Desktop tabs for the seven-day outlook, hourly temperatures and precipitation.
 - A touch layout for air/OS Mobile phones and tablets, built with Mobile Kit.
 - Light and dark appearance follows Screen preferences and updates immediately.
 - A dedicated auxiliary-display layout with large type and only essential data.
@@ -173,7 +173,7 @@ on a successful weather request.
 ```sh
 make check-host                 # portable parser/forecast tests with ASan + UBSan
 make check-native               # settings and native bitmap rendering on air/OS
-make build/layout_test && build/layout_test --theme # live resize/theme regression
+make build/layout_test && build/layout_test --theme # desktop tabs, resize and live appearance
 make build/mobile_test && build/mobile_test build/Weather # touch layout, stand-in shell
 build/native_test --live        # additionally fetch live forecasts and city search
 hey Weather get WeatherState   # read-only runtime state for validation

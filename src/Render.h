@@ -32,7 +32,6 @@ struct WeatherLayout {
     BRect current, rain, hourly, week, outside;
     float height = 0;
 };
-WeatherLayout LayoutWeather(float width, float viewportHeight, bool forecast, bool status);
 // The cards from `top` down, in one column below `breakpoint` wide.
 WeatherLayout LayoutCards(float width, float viewportHeight, bool forecast, float top, float breakpoint);
 // Touch layout. The location's name is in the app bar, and the cards are drawn
@@ -42,11 +41,12 @@ WeatherLayout LayoutCards(float width, float viewportHeight, bool forecast, floa
 float MobileScale(float width);
 WeatherLayout LayoutMobile(float width, float viewportHeight, float scale, const ScreenState&);
 void DrawMobileWeather(BView*, BRect bounds, const ScreenState&, const Artwork&, time_t now, const Palette&, float scale);
-void DrawWeather(BView*, BRect bounds, const ScreenState&, const Artwork&, bool compact, time_t now);
-void DrawWeather(BView*, BRect bounds, const ScreenState&, const Artwork&, bool compact, time_t now, const Palette&);
+void DrawHourlyPlot(BView*, BRect, const ScreenState&, time_t, const Palette&, float top);
+void DrawRainPlot(BView*, BRect, const Forecast&, time_t, const Palette&);
+void DrawPanel(BView*, BRect bounds, const ScreenState&, const Artwork&, time_t now, const Palette&);
 class WeatherView : public BView {
 public:
-    explicit WeatherView(const Artwork& art, bool mobile = false);
+    explicit WeatherView(const Artwork& art);
     void Draw(BRect) override;
     void AttachedToWindow() override;
     void FrameResized(float width, float height) override;
@@ -59,6 +59,5 @@ private:
     void UpdateScrollbars();
     const Artwork& fArt;
     ScreenState fState;
-    bool fMobile;
 };
 }

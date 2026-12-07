@@ -8,7 +8,7 @@ INCLUDES = -Isrc -isystem vendor/mobile-kit
 CPPFLAGS += -I$(PRIVATE_HEADERS)/netservices
 CXXFLAGS ?= -O2 -g
 CXXFLAGS += -std=c++17 -Wall -Wextra -Wno-multichar -MMD -MP
-SOURCES = src/App.cpp src/Weather.cpp src/Json.cpp src/Network.cpp src/Settings.cpp src/Render.cpp src/Mobile.cpp
+SOURCES = src/App.cpp src/DesktopForecast.cpp src/Weather.cpp src/Json.cpp src/Network.cpp src/Settings.cpp src/Render.cpp src/Mobile.cpp
 OBJECTS = $(SOURCES:src/%.cpp=$(BUILD)/%.o)
 LDLIBS = -lbe -lnetservices -lshared -lbnetapi -lnetwork -ldevice -ltranslation
 RC ?= rc
@@ -33,7 +33,7 @@ install: all
 	bash tools/install.sh $(BUILD)
 $(BUILD)/native_test: tests/native_test.cpp $(filter-out $(BUILD)/App.o,$(OBJECTS))
 	$(CXX) $(INCLUDES) $(CPPFLAGS) $(CXXFLAGS) $^ $(LDFLAGS) $(LDLIBS) -o $@
-$(BUILD)/layout_test: tests/layout_test.cpp $(BUILD)/Render.o $(BUILD)/Mobile.o $(BUILD)/Weather.o $(BUILD)/Json.o
+$(BUILD)/layout_test: tests/layout_test.cpp $(BUILD)/DesktopForecast.o $(BUILD)/Render.o $(BUILD)/Mobile.o $(BUILD)/Weather.o $(BUILD)/Json.o
 	$(CXX) $(INCLUDES) $(CPPFLAGS) $(CXXFLAGS) $^ $(LDFLAGS) -lbe -ltranslation -o $@
 check-native: $(BUILD)/native_test
 	$(BUILD)/native_test

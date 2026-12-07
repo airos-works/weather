@@ -4,6 +4,7 @@
 #include "Render.h"
 #include "Commands.h"
 #include "Mobile.h"
+#include "DesktopForecast.h"
 #include <Alert.h>
 #include <Application.h>
 #include <AuxDisplay.h>
@@ -38,10 +39,10 @@ std::string ResourceDir() {
 }
 class MainWindow:public BWindow {
 public:
-    MainWindow(const Artwork& art):BWindow(BRect(80,70,1060,920),"Weather",B_TITLED_WINDOW,B_AUTO_UPDATE_SIZE_LIMITS) {
+    MainWindow(const Artwork& art):BWindow(BRect(80,70,640,585),"Weather",B_TITLED_WINDOW,B_AUTO_UPDATE_SIZE_LIMITS) {
         auto menus=new BMenuBar("menus");
         auto file=new BMenu("Weather");
-        file->AddItem(new BMenuItem("Refresh",new BMessage(kRefresh),'R'));
+        refreshItem=new BMenuItem("Refresh",new BMessage(kRefresh),'R'); file->AddItem(refreshItem);
         file->AddItem(new BMenuItem("Locations…",new BMessage(kLocations),'L'));
         file->AddSeparatorItem();file->AddItem(new BMenuItem("About Weather…",new BMessage(B_ABOUT_REQUESTED)));
         file->AddItem(new BMenuItem("Quit",new BMessage(B_QUIT_REQUESTED),'Q'));
@@ -51,18 +52,22 @@ public:
         panel=new BMenuItem("Show on auxiliary display",new BMessage(kPanel));view->AddItem(panel);
         view->SetTargetForItems(be_app);menus->AddItem(view);
         auto privacy=new BMenu("Location"); privacy->AddItem(new BMenuItem("Use my approximate location…",new BMessage(kLocate)));
-        privacy->AddItem(new BMenuItem("Revoke location permission",new BMessage(kForget)));privacy->SetTargetForItems(be_app);menus->AddItem(privacy);
+        revoke=new BMenuItem("Revoke location permission",new BMessage(kForget));privacy->AddItem(revoke);privacy->SetTargetForItems(be_app);menus->AddItem(privacy);
         auto places=new BButton("Locations…",new BMessage(kLocations));places->SetTarget(be_app);
         auto locate=new BButton("My location",new BMessage(kLocate));locate->SetTarget(be_app);
-        auto refresh=new BButton("Refresh",new BMessage(kRefresh));refresh->SetTarget(be_app);
+        refresh=new BButton("Refresh",new BMessage(kRefresh));refresh->SetTarget(be_app);
         panelLabel=new BStringView("panel status","");
         panelLabel->SetExplicitMinSize(BSize(0,B_SIZE_UNSET));
         panelLabel->SetExplicitMaxSize(BSize(200,B_SIZE_UNLIMITED));
-        canvas=new WeatherView(art);
-        scroll=new BScrollView("forecast scroll",canvas,0,false,true,B_NO_BORDER);
-        desktop=new BGroupView("desktop",B_VERTICAL,0);
+        forecast = new DesktopForecast(art);
+        desktop = new BGroupView("desktop", B_VERTICAL, 0);
+        desktop->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNLIMITED));
         BLayoutBuilder::Group<>(desktop).Add(menus)
-            .AddGroup(B_HORIZONTAL,8).SetInsets(12,8,12,8).Add(places).Add(locate).AddGlue().Add(panelLabel).Add(refresh).End().Add(scroll);
+            .AddGroup(B_HORIZONTAL)
+                .SetInsets(B_USE_WINDOW_SPACING, B_USE_HALF_ITEM_SPACING, B_USE_WINDOW_SPACING, 0)
+                .Add(places).Add(locate).AddGlue().Add(panelLabel).Add(refresh)
+            .End()
+            .Add(forecast, 1);
         // The touch layout shares the application's state and requests;
         // only one of the two is shown.
         mobileView=new MobileView(art);mobileView->Hide();
@@ -80,7 +85,7 @@ public:
             case kShowLocations:{bool show=m->GetBool("show",true);if(mobile)mobileView->ShowLocations(show,show);break;}
             case kToast:if(mobile)BMobileKit::ShowToast(this,m->GetString("text",""),BMobileKit::B_GLYPH_CHECK);break;
             // The touch layout's action sheet answers this window.
-            case kLocate:case kRefresh:case kPanel:case kForget:case B_ABOUT_REQUESTED:be_app->PostMessage(m);break;
+            case kLocations:case kLocate:case kRefresh:case kPanel:case kForget:case B_ABOUT_REQUESTED:be_app->PostMessage(m);break;
             default:BWindow::MessageReceived(m);
         }
     }
@@ -99,7 +104,11 @@ public:
     }
     void Update(const ScreenState& state,bool enabled) {
         if (!Lock()) return;
-        canvas->SetState(state);units->SetMarked(state.fahrenheit);panel->SetMarked(enabled);
+        forecast->SetState(state);
+        revoke->SetEnabled(state.consent);
+        refresh->SetEnabled(state.location.Valid() && !state.busy);
+        refreshItem->SetEnabled(refresh->IsEnabled());
+        units->SetMarked(state.fahrenheit);panel->SetMarked(enabled);
         panelLabel->SetText(state.panelStatus.c_str());panelLabel->SetToolTip(state.panelStatus.c_str());
         mobileView->SetState(state,enabled);Unlock();
     }
@@ -107,33 +116,45 @@ public:
         if(!Lock())return;
         mobileView->SetLocations(places,found,message,selected,searching);Unlock();
     }
-    WeatherView* Forecast() const {return mobile?mobileView->Forecast():canvas;}
-    WeatherView* canvas=nullptr;BScrollView* scroll=nullptr;BMenuItem *units,*panel;BStringView* panelLabel;
+    DesktopForecast* forecast;
+    BButton* refresh;
+    BMenuItem *units, *panel, *revoke, *refreshItem;
+    BStringView* panelLabel;
     BGroupView* desktop=nullptr;MobileView* mobileView=nullptr;
     std::atomic<bool> mobile{false};    // read by the application thread
 };
 class LocationsWindow:public BWindow {
 public:
-    LocationsWindow():BWindow(BRect(170,130,790,770),"Weather locations",B_TITLED_WINDOW,B_AUTO_UPDATE_SIZE_LIMITS) {
+    LocationsWindow():BWindow(BRect(125,105,665,585),"Weather locations",B_TITLED_WINDOW,B_AUTO_UPDATE_SIZE_LIMITS) {
         query=new BTextControl("City or postal code:","",new BMessage(kSearch));query->SetTarget(this);
         auto search=new BButton("Search",new BMessage(kSearch));search->SetTarget(this);
         results=new BListView("search results"); results->SetInvocationMessage(new BMessage(kUse));results->SetTarget(this);
         saved=new BListView("saved places");saved->SetInvocationMessage(new BMessage(kSelect));saved->SetTarget(this);
-        auto foundScroll=new BScrollView("results",results,0,false,true);foundScroll->SetExplicitMinSize(BSize(570,180));
-        auto savedScroll=new BScrollView("saved",saved,0,false,true);savedScroll->SetExplicitMinSize(BSize(570,150));
-        auto use=new BButton("Save and show",new BMessage(kUse));use->SetTarget(this);
-        auto select=new BButton("Show selected",new BMessage(kSelect));select->SetTarget(this);
-        auto remove=new BButton("Remove",new BMessage(kRemove));remove->SetTarget(this);
+        auto foundScroll=new BScrollView("results",results,0,false,true);foundScroll->SetExplicitMinSize(BSize(16 * be_plain_font->Size(), 6 * be_plain_font->Size()));
+        auto savedScroll=new BScrollView("saved",saved,0,false,true);savedScroll->SetExplicitMinSize(BSize(16 * be_plain_font->Size(), 5 * be_plain_font->Size()));
+        use=new BButton("Save and show",new BMessage(kUse));use->SetTarget(this);
+        select=new BButton("Show selected",new BMessage(kSelect));select->SetTarget(this);
+        remove=new BButton("Remove",new BMessage(kRemove));remove->SetTarget(this);
         status=new BStringView("status","Search for a city, then select the correct region.");
-        BLayoutBuilder::Group<>(this,B_VERTICAL,10).SetInsets(16)
-            .AddGroup(B_HORIZONTAL,8).Add(query).Add(search).End().Add(foundScroll).Add(use).Add(status)
-            .Add(new BStringView("saved label","Saved locations")).Add(savedScroll)
-            .AddGroup(B_HORIZONTAL,8).Add(select).Add(remove).AddGlue().End();
+        status->SetExplicitMinSize(BSize(0, B_SIZE_UNSET));
+        status->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+        status->SetTruncation(B_TRUNCATE_END);
+        results->SetSelectionMessage(new BMessage(kLocationSelection));
+        saved->SetSelectionMessage(new BMessage(kLocationSelection));
+        BLayoutBuilder::Group<>(this, B_VERTICAL).SetInsets(B_USE_WINDOW_SPACING)
+            .AddGroup(B_HORIZONTAL).Add(query).Add(search).End()
+            .Add(foundScroll).AddGroup(B_HORIZONTAL).Add(status, 1).Add(use, 0).End()
+            .Add(new BStringView("saved label", "Saved locations")).Add(savedScroll)
+            .AddGroup(B_HORIZONTAL).Add(remove).AddGlue().Add(select).End();
+        GetLayout()->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNLIMITED));
+        query->MakeFocus();
+        UpdateActions();
         SetDefaultButton(search);
     }
     bool QuitRequested() override {be_app->PostMessage(kLocationClosed);return false;}
     void MessageReceived(BMessage* m) override {
-        if (m->what==kSearch) { BMessage send(kSearch);send.AddString("query",query->Text());be_app->PostMessage(&send); }
+        if (m->what==kLocationSelection) UpdateActions();
+        else if (m->what==kSearch) { BMessage send(kSearch);send.AddString("query",query->Text());be_app->PostMessage(&send); }
         else if (m->what==kUse || m->what==kSelect || m->what==kRemove) {
             BMessage send(m->what);send.AddInt32("index",m->what==kUse?results->CurrentSelection():saved->CurrentSelection());be_app->PostMessage(&send);
         } else BWindow::MessageReceived(m);
@@ -144,8 +165,15 @@ public:
             while(auto item=list->RemoveItem(int32(0)))delete item;
             for(auto& l:locations)list->AddItem(new BStringItem(l.name.c_str()));
         };
-        fill(saved,places);fill(results,found);saved->Select(selected);status->SetText(message.c_str());Unlock();
+        fill(saved,places);fill(results,found);saved->Select(selected);status->SetText(message.c_str());status->SetToolTip(message.c_str());UpdateActions();Unlock();
     }
+    void UpdateActions() {
+        use->SetEnabled(results->CurrentSelection() >= 0);
+        select->SetEnabled(saved->CurrentSelection() >= 0);
+        remove->SetEnabled(saved->CurrentSelection() >= 0);
+    }
+    static constexpr uint32 kLocationSelection = 'lsel';
+    BButton *use, *select, *remove;
     BTextControl* query;BListView *results,*saved;BStringView* status;
 };
 class WeatherApp:public BApplication {
@@ -240,11 +268,12 @@ public:
                     reply.AddBool("dark_mode",SystemPalette().dark);
                     reply.AddBool("busy",state.busy);
                     if(window && window->Lock()){
-                        auto view=window->Forecast();
+                        auto* touch = window->mobileView->Forecast();
+                        BView* view = window->mobile ? static_cast<BView*>(touch) : window->forecast;
                         reply.AddRect("viewport",view->Frame());
                         reply.AddRect("visible_content",view->Bounds());
-                        reply.AddBool("stacked",view->Layout().stacked);
-                        reply.AddFloat("content_height",view->ContentHeight());
+                        reply.AddBool("stacked",window->mobile && touch->Layout().stacked);
+                        reply.AddFloat("content_height",window->mobile ? touch->ContentHeight() : view->Bounds().Height() + 1);
                         reply.AddBool("mobile",window->mobile);
                         reply.AddBool("tablet",window->mobile && window->mobileView->Tablet());
                         reply.AddBool("locations_visible",window->mobile ? window->mobileView->LocationsVisible() : locations!=nullptr);
@@ -347,7 +376,7 @@ private:
         state.busy=pendingForecast==forecastGeneration || pendingLocation==locationGeneration;
         if(window)window->Update(state,display.InitCheck()==B_OK);
         if(panelView && display.InitCheck()==B_OK){auto bitmap=display.Bitmap();if(bitmap && bitmap->Lock()){
-            DrawWeather(panelView,bitmap->Bounds(),state,*art,true,time(nullptr));panelView->Sync();bitmap->Unlock();
+            DrawPanel(panelView,bitmap->Bounds(),state,*art,time(nullptr),SystemPalette());panelView->Sync();bitmap->Unlock();
             if(display.Present()==B_OK)++panelFrames;else state.panelStatus="Auxiliary display update failed";
         }}
     }

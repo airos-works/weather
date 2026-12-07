@@ -5,7 +5,7 @@ resource app_flags B_SINGLE_LAUNCH;
 // Mobile Kit: a touch layout for air/OS Mobile phones and tablets.
 resource(1, "Mobile Kit") #'MOBV' $"01";
 resource app_version {
-    major = 1, middle = 0, minor = 0, variety = B_APPV_BETA, internal = 4,
+    major = 1, middle = 0, minor = 0, variety = B_APPV_BETA, internal = 5,
     short_info = "Weather for air/OS",
     long_info = "Local forecasts and a readable auxiliary display. Weather data by Open-Meteo."
 };

@@ -21,8 +21,8 @@ template<class Draw>void Snapshot(const char* path,int w,int h,Draw draw){
     BBitmapStream input(b);BFile output(path,B_WRITE_ONLY|B_CREATE_FILE|B_ERASE_FILE);
     assert(BTranslatorRoster::Default()->Translate(&input,nullptr,nullptr,&output,B_PNG_FORMAT)==B_OK);
 }
-void Render(const char* path,int w,int h,const ScreenState& s,const Artwork& art,bool compact,bool dark=false){
-    Snapshot(path,w,h,[&](BView* v,BRect r){DrawWeather(v,r,s,art,compact,s.forecast.currentTime,PaletteFor(dark));});
+void Render(const char* path,int w,int h,const ScreenState& s,const Artwork& art,bool dark=false){
+    Snapshot(path,w,h,[&](BView* v,BRect r){DrawPanel(v,r,s,art,s.forecast.currentTime,PaletteFor(dark));});
 }
 // The touch layout's cards, the full scrolling height at this width.
 void RenderMobile(const char* path,int w,int h,const ScreenState& s,const Artwork& art,bool dark=false){
@@ -56,14 +56,10 @@ int main(int argc,char** argv){
     std::ifstream fixture("tests/forecast.json");std::string body((std::istreambuf_iterator<char>(fixture)),{});
     ScreenState state;assert(ParseForecast(body,state.forecast,error));state.forecast.fetched=state.forecast.currentTime;
     state.location={"Hobart, Tasmania",-42.88,147.33,false};Artwork art(BPath("resources/icons").Path());assert(art.Get(0)!=nullptr);
-    Render("/tmp/weather-desktop.png",980,840,state,art,false);
-    Render("/tmp/weather-desktop-dark.png",980,840,state,art,false,true);
-    Render("/tmp/weather-narrow-light.png",420,1200,state,art,false);
-    Render("/tmp/weather-narrow-dark.png",420,1200,state,art,false,true);
-    Render("/tmp/weather-panel-dark.png",640,480,state,art,true,true);
-    Render("/tmp/weather-panel.png",800,480,state,art,true);
-    Render("/tmp/weather-panel-small.png",480,320,state,art,true);
-    state.forecast.fetched-=7200;Render("/tmp/weather-panel-stale.png",800,480,state,art,true);
+    Render("/tmp/weather-panel-dark.png",640,480,state,art,true);
+    Render("/tmp/weather-panel.png",800,480,state,art);
+    Render("/tmp/weather-panel-small.png",480,320,state,art);
+    state.forecast.fetched-=7200;Render("/tmp/weather-panel-stale.png",800,480,state,art);
     state.forecast.fetched+=7200;
     // Touch layout: an upright phone, a tablet's forecast beside its sidebar,
     // and the first launch with no location. Widths are the window's pixels.

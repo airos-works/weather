@@ -1,4 +1,25 @@
-# Validation — 15 November 2026
+# Validation
+
+## Native desktop, beta1-5
+
+On an x86_64 air/OS QEMU guest (hrev60207+3246), the desktop opened a live
+Hobart forecast. The seven-day table, hourly chart and precipitation chart
+were inspected in the running window. The same chart changed its background
+when Screen preferences switched between light and dark.
+
+- `build/layout_test --theme` exercises first-run and failed requests, all
+  three tabs at widths of 400, 620 and 940 pixels, unit changes, selection
+  persistence and visible plot pixels after an appearance change.
+- `build/native_test --live` passed the settings and rendering checks and
+  fetched 168 hours of weather and ten geocoding matches.
+- `build/workflow_test` passed city search, save, switch and remove, unit
+  conversion and refresh limiting with zero IP-location requests.
+- `build/mobile_test` passed the phone, tablet and desktop transition checks.
+  The portable sanitizer tests and the ARM64 cross-build also passed.
+
+[Desktop screenshot](screenshots/weather-native-desktop.png)
+
+## Workstation and hardware, 15 November 2026
 
 The desktop application has been exercised on an x86_64 air/OS workstation
 running Haiku hrev60207+2712. ARM64 builds use the existing Raspberry Pi 4 air/OS
