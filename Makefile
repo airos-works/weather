@@ -15,6 +15,8 @@ RC ?= rc
 XRES ?= xres
 MIMESET ?= mimeset
 all: $(BUILD)/Weather
+# -MMD omits headers found via -isystem.
+$(BUILD)/App.o $(BUILD)/Mobile.o: vendor/mobile-kit/MobileKit.h
 $(BUILD)/%.o: src/%.cpp
 	mkdir -p $(BUILD)
 	$(CXX) $(INCLUDES) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
